@@ -1,0 +1,41 @@
+{
+  "name": "fsboard",
+  "version": "0.1.0",
+  "description": "A browser workbench for reading and testing F# decision policies.",
+  "homepage": "https://fsboard.vinhtn.me/",
+  "repository": { "type": "git", "url": "https://github.com/mrwarpro/fsboard.git" },
+  "bugs": { "url": "https://github.com/mrwarpro/fsboard/issues" },
+  "author": "Vinh Nguyen",
+  "keywords": ["fsharp", "fable", "railway-oriented-programming", "mcp"],
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5222 --strictPort",
+    "dev:local": "npm run dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5222",
+    "build:mcp": "node mcp/build.mjs",
+    "mcp": "node output/mcp/fsboard-mcp.mjs"
+  },
+  "dependencies": {
+    "@fable-org/fable-metadata": "2.2.0",
+    "@fable-org/fable-standalone": "3.7.2",
+    "lucide-react": "^0.468.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "22.20.5",
+    "@types/react": "^19.1.16",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.4",
+    "esbuild": "0.28.2",
+    "jsdom": "^30.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.7",
+    "vitest": "^3.2.4"
+  },
+  "license": "Apache-2.0"
+}
