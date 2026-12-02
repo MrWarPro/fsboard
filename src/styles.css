@@ -148,7 +148,8 @@ code, pre, .source-input, .line-numbers { font-family: 'JetBrains Mono', 'SFMono
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 11px;
-  max-width: 168px;
+  font-weight: 500;
+  max-width: 240px;
 }
 
 .context-wrap, .diag-anchor { position: relative; }
@@ -175,7 +176,7 @@ code, pre, .source-input, .line-numbers { font-family: 'JetBrains Mono', 'SFMono
 .context-popover, .diag-popover {
   position: absolute;
   top: calc(100% + 8px);
-  width: min(380px, calc(100vw - 24px));
+  width: min(420px, calc(100vw - 24px));
   padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -187,6 +188,76 @@ code, pre, .source-input, .line-numbers { font-family: 'JetBrains Mono', 'SFMono
   gap: 11px;
   animation: enter .14s ease-out;
 }
+.guide-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.guide-heading {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.guide-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.guide-list strong { color: var(--text); font-weight: 600; }
+.guide-list code, .guide-section code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--text);
+}
+.guide-try-link { align-self: flex-start; font-size: 11px; }
+.guide-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.guide-code {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--inset);
+  padding: 7px 32px 7px 9px;
+}
+.guide-code pre {
+  margin: 0;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.guide-code .icon-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+}
+.guide-section a { color: var(--accent); text-decoration: none; }
+.guide-section a:hover { text-decoration: underline; }
+.share-context {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: var(--inset);
+}
+.share-context summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.share-context[open] summary { color: var(--text); margin-bottom: 8px; }
+.share-context-fields { display: flex; flex-direction: column; gap: 8px; }
 .context-popover { left: 0; }
 .diag-popover { right: 0; padding: 0; overflow: hidden; }
 .diag-popover .popover-head { padding: 10px 14px; border-bottom: 1px solid var(--border); }
@@ -397,23 +468,6 @@ select option { background: var(--surface); color: var(--text); }
   flex-shrink: 0;
 }
 .file-meta .icon-btn { width: 22px; height: 22px; }
-
-/* Inline Try Guide (lives inside Source pane, never steals Canvas height!) */
-.try-inline {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  background: color-mix(in srgb, var(--accent-wash) 70%, var(--surface));
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  min-width: 0;
-}
-.try-inline > svg { color: var(--accent); flex-shrink: 0; }
-.try-inline p { flex: 1; min-width: 0; margin: 0; font-size: 11px; line-height: 1.35; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.try-inline strong { color: var(--text); font-weight: 600; }
-.try-inline-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.try-inline-actions .icon-btn { width: 20px; height: 20px; }
 
 .code-editor { --source-line-height: 22px; display: flex; position: relative; flex: 1; min-height: 120px; overflow: hidden; }
 .line-numbers {
@@ -804,8 +858,6 @@ select option { background: var(--surface); color: var(--text); }
   color: var(--muted);
   font-size: 11px;
 }
-
-.lift-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 10px; }
 
 .board-annotation.is-why {
   display: block;

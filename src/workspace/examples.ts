@@ -62,6 +62,42 @@ export const EXAMPLES: Example[] = [
   },
 ];
 
+const BLANK_POLICY_SOURCE = `module Policy
+
+type Request = { Amount: decimal; ApprovedByManager: bool }
+type Decision = AutoApproved | NeedsApproval | Rejected of string
+
+/// @board why Keep low-value requests fast while requiring sign-off above the threshold.
+let evaluate (input: Request) : Decision =
+    match input.Amount with
+    | amount when amount <= 0m -> Rejected "Amount must be positive"
+    | amount when amount > 500m && not input.ApprovedByManager -> NeedsApproval
+    | _ -> AutoApproved
+
+let decide (input: Request) : Decision =
+    input |> evaluate
+
+/// @board samples
+let samples : (string * Request) list =
+    [ ("Small request ($120)", { Amount = 120m; ApprovedByManager = false })
+      ("Over $500 without manager", { Amount = 750m; ApprovedByManager = false })
+      ("Over $500 with manager", { Amount = 750m; ApprovedByManager = true })
+      ("Invalid amount ($0)", { Amount = 0m; ApprovedByManager = false }) ]
+`;
+
+const BLANK_POLICY_WORKSPACE: Workspace = {
+  version: 1,
+  title: 'Custom Policy',
+  question: 'When should a request be approved, held, or rejected?',
+  notes: 'Minimal ROP-CONTRACT-v1 starter policy.',
+  entryPoint: 'Policy.decide',
+  files: [{ name: 'Policy.fs', content: BLANK_POLICY_SOURCE }],
+};
+
+export function createBlankPolicyWorkspace(): Workspace {
+  return structuredClone(BLANK_POLICY_WORKSPACE);
+}
+
 export function freshExample(id: string): Workspace {
   return structuredClone(EXAMPLES.find(e => e.id === id)?.workspace ?? EXAMPLES[0].workspace);
 }

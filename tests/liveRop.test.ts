@@ -6,7 +6,7 @@ import type { FcsManager } from '../src/analysis/fcs-adapter';
 import { liveRopSource } from '../src/analysis/liveRop';
 import { executeLiveRop } from '../src/analysis/sandboxRunner';
 import { changePromoThreshold, generatePromoFSharp, readPromoThreshold } from '../src/playground/promoFSharp';
-import { EXAMPLES } from '../src/workspace/examples';
+import { createBlankPolicyWorkspace, EXAMPLES } from '../src/workspace/examples';
 
 const directory = 'node_modules/@fable-org/fable-metadata/lib';
 let runtime: ReturnType<typeof createAnalysisRuntime>;
@@ -885,4 +885,19 @@ let samples : (string * Input) list = [ "One", { N = 1 } ]` };
       }
     }
   }, 20_000);
+
+  it('compiles the blank policy starter against ROP-CONTRACT-v1 and runs all 4 scenarios', async () => {
+    const blank = createBlankPolicyWorkspace();
+    const checked = runtime.analyze(blank.files, 37);
+    expect(checked.diagnostics).toEqual([]);
+    const prepared = await runtime.prepareLive(blank.files, checked);
+    expect(prepared.live, prepared.liveReason).toBeDefined();
+    expect(prepared.liveViolations ?? []).toEqual([]);
+    const { emittedJs, stages } = prepared.live!;
+    const samples = executeLiveRop(emittedJs, stages, { kind: 'samples' });
+    expect(samples.ok, samples.error).toBe(true);
+    expect(samples.scenarios).toHaveLength(4);
+    const outcomes = samples.scenarios!.map(({ input }) => executeLiveRop(emittedJs, stages, { kind: 'scenario', input }).caseName);
+    expect(outcomes).toEqual(['AutoApproved', 'NeedsApproval', 'AutoApproved', 'Rejected']);
+  }, 15_000);
 });

@@ -51,3 +51,24 @@ it('keeps an untrusted snapshot static after making an editable copy', () => {
   expect(document.querySelector('#source-panel')).not.toBeNull();
   expect(analyze).toHaveBeenCalledTimes(1);
 });
+
+it('opens Get started popover, closes on Escape, and loads a blank policy starter', () => {
+  vi.useFakeTimers();
+  const analyze = vi.fn();
+  vi.mocked(createAnalysisClient).mockReturnValue({ analyze, dispose: vi.fn() });
+  render(<App />);
+  const trigger = screen.getByRole('button', { name: 'Get started' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('dialog', { name: 'Get started' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'New blank policy' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Copy Spec for Your AI Agent' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /Codex, Cursor & Antigravity setup/i })).toBeTruthy();
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Get started' })).toBeNull();
+
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('button', { name: 'New blank policy' }));
+  expect(screen.queryByRole('dialog', { name: 'Get started' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'F# source Policy.fs' })).toBeTruthy();
+});

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, Blocks, BookOpen, Check, ChevronDown,
-  ChevronRight, Download, FilePlus2, Info, Link2, LoaderCircle, Moon,
+  ChevronRight, FolderInput, Info, Link2, LoaderCircle, Moon,
   PanelLeftClose, PanelLeftOpen, RotateCcw, ShieldCheck, Sun, Trash2, TriangleAlert, WrapText, X,
 } from 'lucide-react';
 import type { Analysis, AnalysisClient, AnalysisPhase, Definition, Diagnostic, SourceRange } from './analysis/types';
@@ -9,15 +9,15 @@ import { runRopInSandbox } from './analysis/sandboxClient';
 import { filesWorkspace, projectForAgent } from './mcp/contract';
 import { registerWebMcp, type WebMcpActions } from './mcp/webAdapter';
 import { createAnalysisClient } from './analysis/client';
-import { CopyLiftSpec } from './components/CopyLiftSpec';
+import { GuidePopover } from './components/GuidePopover';
 import { LiveRopPanel, type RopSampleSelection } from './components/LiveRopPanel';
 import { liveRopSource, type LiveRopArtifact, type LiveRopPlan } from './analysis/liveRop';
 import liftSpec from 'virtual:lift-spec';
 import { changePromoThreshold, readPromoThreshold } from './playground/promoFSharp';
 import { ShareDialog } from './components/ShareDialog';
 import { cleanDiagnosticHelp, diagnosticLabel } from './components/diagnosticDisplay';
-import { EXAMPLES, freshExample } from './workspace/examples';
-import { downloadTextFile, downloadWorkspace, validateWorkspace, workspaceFromHash, type Workspace } from './workspace/model';
+import { createBlankPolicyWorkspace, EXAMPLES, freshExample } from './workspace/examples';
+import { downloadTextFile, validateWorkspace, workspaceFromHash, type Workspace } from './workspace/model';
 import { exportBoard } from './workspace/export';
 import { useNavigationGuard } from './workspace/useNavigationGuard';
 
@@ -106,7 +106,6 @@ export function App() {
   const [showShare, setShowShare] = useState(false);
   const [showContext, setShowContext] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [showTryHint, setShowTryHint] = useState(true);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [pendingRange, setPendingRange] = useState<SourceRange | null>(null);
@@ -119,7 +118,6 @@ export function App() {
   const workspaceRef = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
-  const importMode = useRef<'replace' | 'add'>('replace');
   const contextBtnRef = useRef<HTMLButtonElement>(null);
   const contextDialogRef = useRef<HTMLElement>(null);
   const diagBtnRef = useRef<HTMLButtonElement>(null);
@@ -192,7 +190,6 @@ export function App() {
     setActiveFile(next.files.at(-1)!.name);
     setExampleId(preset);
     setDirty(false);
-    setShowTryHint(true);
     setShowContext(false);
     setShowDiagnostics(false);
     setNotice('');
@@ -287,27 +284,20 @@ export function App() {
         return;
       }
       const files = await Promise.all(selected.map(async f => ({ name: f.name, content: await f.text() })));
-      const replacing = importMode.current === 'replace';
       const next = validateWorkspace({
         ...workspace,
-        ...(replacing ? {
-          title: 'Your domain workspace',
-          question: 'Choose the function or decision you want to explain.',
-          notes: 'Selected local source files. Add context and describe any adaptations before sharing.',
-          entryPoint: '',
-        } : {}),
-        files: replacing ? files : [...workspace.files, ...files],
+        title: files.length === 1 ? files[0].name.replace(/\.fsx?$/i, '') : 'Custom Policy',
+        question: 'Choose the function or decision you want to inspect.',
+        notes: 'Imported local F# source.',
+        entryPoint: '',
+        files,
       });
-      if (replacing) {
-        replaceWorkspace(next, false);
-        setDirty(true);
-        window.history.replaceState(null, '', location.pathname + location.search);
-      } else {
-        editFiles(next.files);
-      }
+      replaceWorkspace(next, false);
+      setDirty(true);
+      window.history.replaceState(null, '', location.pathname + location.search);
       setActiveFile(files[0].name);
       setShowSource(true);
-      setNotice('Files loaded locally. Put definitions before files that use them.');
+      setNotice('File loaded locally.');
     } catch (e) {
       setNotice(`Import failed: ${String(e)}`);
     } finally {
@@ -315,17 +305,20 @@ export function App() {
     }
   }
 
-  function addFile() {
-    const name = window.prompt('New source filename', 'Rules.fs');
-    if (!name) return;
-    const next = [...workspace.files, { name, content: `module ${name.replace(/\.fsx?$/, '').replace(/[^a-zA-Z0-9_]/g, '') || 'Rules'}\n\n` }];
-    try {
-      validateWorkspace({ ...workspace, files: next });
-      editFiles(next);
-      setActiveFile(name);
-    } catch (e) {
-      setNotice(String(e));
-    }
+  function triggerImport() {
+    if (dirty && !window.confirm('Replace the current source files? Download your policy first to keep edits.')) return;
+    filePicker.current?.click();
+  }
+
+  function newBlankPolicy() {
+    if (dirty && !window.confirm('Replace your current edits with a blank policy template?')) return;
+    replaceWorkspace(createBlankPolicyWorkspace(), false);
+    const url = new URL(location.href);
+    url.searchParams.delete('example');
+    url.searchParams.delete('mode');
+    url.hash = '';
+    window.history.replaceState(null, '', url);
+    requestAnimationFrame(() => editor.current?.focus());
   }
 
   function moveFile(delta: number) {
@@ -592,10 +585,12 @@ export function App() {
           <a className="brand" href={location.pathname} onClick={e => e.preventDefault()}>
             <Blocks size={18} />
             <span><strong>FsBoard</strong></span>
-            <small className={reader ? 'is-reader' : ''}>{reader ? 'READER' : 'PREVIEW'}</small>
+            {reader && <small className="is-reader">READER</small>}
           </a>
           <span className="header-sep" aria-hidden="true" />
-          <h1 className="domain-title" title={`${workspace.title} — ${workspace.question}`}>{workspace.title}</h1>
+          {(reader || !exampleId) && (
+            <h1 className="domain-title" title={`${workspace.title} — ${workspace.question}`}>{workspace.title}</h1>
+          )}
           <div className="header-controls">
             <select
               className="example-select"
@@ -603,7 +598,7 @@ export function App() {
               value={exampleId}
               onChange={e => selectExample(e.target.value)}
             >
-              <option value="" disabled>Your workspace</option>
+              <option value="" disabled>Custom policy</option>
               {EXAMPLES.map(ex => <option value={ex.id} key={ex.id}>{ex.label}</option>)}
             </select>
             <div className="context-wrap">
@@ -615,84 +610,26 @@ export function App() {
                 aria-haspopup="dialog"
                 onClick={() => setShowContext(s => !s)}
               >
-                <Info size={13} />
-                <span>About</span>
+                {reader ? <Info size={13} /> : <BookOpen size={13} />}
+                <span>{reader ? 'About' : 'Get started'}</span>
               </button>
               {showContext && (
-                <section
-                  ref={contextDialogRef}
-                  className="context-popover"
-                  role="dialog"
-                  aria-label="About this board"
-                >
-                  <header className="popover-head">
-                    <span>{reader ? 'Shared snapshot · reader view' : 'Domain context & scope'}</span>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label="Close context"
-                      onClick={() => { setShowContext(false); contextBtnRef.current?.focus(); }}
-                    >
-                      <X size={14} />
-                    </button>
-                  </header>
-                  <div className="lift-actions">
-                    <CopyLiftSpec />
-                  </div>
-                  {reader ? (
-                    <div className="context-readonly">
-                      <p className="context-question">{workspace.question}</p>
-                      <p>{workspace.notes}</p>
-                    </div>
-                  ) : (
-                    <>
-                      <label className="field-label">
-                        Domain title
-                        <input
-                          value={workspace.title}
-                          maxLength={200}
-                          onChange={e => { setWorkspace(w => ({ ...w, title: e.target.value })); setDirty(true); }}
-                        />
-                      </label>
-                      <label className="field-label">
-                        Question this board answers
-                        <input
-                          value={workspace.question}
-                          maxLength={1000}
-                          onChange={e => { setWorkspace(w => ({ ...w, question: e.target.value })); setDirty(true); }}
-                        />
-                      </label>
-                      <label className="field-label">
-                        Boundaries & adaptations
-                        <textarea
-                          value={workspace.notes}
-                          maxLength={4000}
-                          onChange={e => { setWorkspace(w => ({ ...w, notes: e.target.value })); setDirty(true); }}
-                        />
-                      </label>
-                    </>
-                  )}
-                  <p className="small-muted">
-                    Scenarios execute the checked stages locally with the selected input. Review the source and tests to establish behavior in your application.
-                  </p>
-                </section>
+                <GuidePopover
+                  reader={reader}
+                  workspace={workspace}
+                  example={example}
+                  dialogRef={contextDialogRef}
+                  onClose={() => { setShowContext(false); contextBtnRef.current?.focus(); }}
+                  onNewBlank={newBlankPolicy}
+                  onImport={triggerImport}
+                  onTryExample={example ? tryChange : undefined}
+                />
               )}
             </div>
           </div>
         </div>
 
         <div className="header-actions">
-          {!reader && example && !showTryHint && (
-            <button
-              type="button"
-              className="chip-btn"
-              title="Show guided try-it prompt"
-              onClick={() => { setShowTryHint(true); setShowSource(true); setMobilePane('source'); }}
-            >
-              <BookOpen size={13} />
-              <span>Guide</span>
-            </button>
-          )}
           <button
             className="icon-btn"
             title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
@@ -780,26 +717,16 @@ export function App() {
               <span className="eyebrow">{workspace.files.length === 1 ? file.name : `Source · ${workspace.files.length} files`}</span>
               <div className="toolbar-actions">
                 {!reader && (
-                  <>
-                    <button className="icon-btn" title="Add source file" aria-label="Add source file" onClick={addFile}>
-                      <FilePlus2 size={14} />
-                    </button>
-                    <select
-                      className="export-picker"
-                      aria-label="Import files"
-                      value=""
-                      onChange={e => {
-                        const mode = e.target.value as 'replace' | 'add';
-                        if (mode === 'replace' && dirty && !window.confirm('Replace the current source files? Download your workspace first to keep edits.')) return;
-                        importMode.current = mode;
-                        filePicker.current?.click();
-                      }}
-                    >
-                      <option value="" disabled>Import</option>
-                      <option value="replace">Replace source / open workspace</option>
-                      <option value="add">Add source files</option>
-                    </select>
-                  </>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    title="Import local .fs policy or .json workspace"
+                    aria-label="Import .fs"
+                    onClick={triggerImport}
+                  >
+                    <FolderInput size={13} aria-hidden="true" />
+                    <span>Import .fs</span>
+                  </button>
                 )}
                 <button
                   type="button"
@@ -810,14 +737,6 @@ export function App() {
                   onClick={() => setWordWrap(w => !w)}
                 >
                   <WrapText size={14} aria-hidden="true" />
-                </button>
-                <button
-                  className="icon-btn"
-                  title="Download workspace"
-                  aria-label="Download workspace"
-                  onClick={() => downloadWorkspace(workspace)}
-                >
-                  <Download size={14} />
                 </button>
                 <button
                   className="icon-btn desktop-only-btn"
@@ -884,27 +803,6 @@ export function App() {
                 </div>
               )}
             </div>}
-
-            {!reader && example && showTryHint && (
-              <div className="try-inline">
-                <BookOpen size={13} />
-                <p title={example.tryIt.instruction}><strong>Try a change.</strong> {example.tryIt.instruction}</p>
-                <div className="try-inline-actions">
-                  <button className="text-btn" onClick={tryChange}>
-                    Find in source <ArrowUpRight size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="Dismiss guide"
-                    aria-label="Dismiss guide"
-                    onClick={() => setShowTryHint(false)}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              </div>
-            )}
 
             <div className={`code-editor ${wordWrap ? 'is-wrapped' : ''}`}>
               <div className="line-numbers" role="group" aria-label="Compiler issues by source line">
@@ -1128,6 +1026,11 @@ export function App() {
         <ShareDialog
           workspace={workspace}
           definitions={current ? analysis.definitions : []}
+          reader={reader}
+          onUpdateMeta={patch => {
+            setWorkspace(w => ({ ...w, ...patch }));
+            setDirty(true);
+          }}
           onClose={() => setShowShare(false)}
         />
       )}
