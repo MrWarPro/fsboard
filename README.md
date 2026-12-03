@@ -44,4 +44,4 @@ On browsers that expose WebMCP tool registration, open FsBoard in a compatible b
 
 ## License
 
-[Apache License 2.0](LICENSE) · [NOTICE](NOTICE)
+[Apache License 2.0](LICENSE) · [NOTICE](NOTICE) · [Third-party notices](THIRD-PARTY-NOTICES.txt)
