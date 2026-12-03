@@ -1011,6 +1011,10 @@ export function App() {
             <span className="warning-text footer-detail">{unsupportedCount} unsupported</span>
             <span className="footer-sep" aria-hidden="true">·</span>
           </>}
+          <a href="https://vinhtn.me/writing/" target="_blank" rel="noreferrer">
+            vinhtn.me <ArrowUpRight size={11} />
+          </a>
+          <span className="footer-sep" aria-hidden="true">·</span>
           <a href="https://github.com/mrwarpro/fsboard" target="_blank" rel="noreferrer">
             GitHub <ArrowUpRight size={11} />
           </a>

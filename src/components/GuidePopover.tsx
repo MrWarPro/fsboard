@@ -66,6 +66,12 @@ export function GuidePopover({
           <div className="guide-section">
             <CopyLiftSpec />
           </div>
+          <p className="small-muted">
+            Background essays on this pattern live at{' '}
+            <a href="https://vinhtn.me/writing/" target="_blank" rel="noreferrer">
+              vinhtn.me <ArrowUpRight size={11} aria-hidden="true" />
+            </a>.
+          </p>
         </>
       ) : (
         <>

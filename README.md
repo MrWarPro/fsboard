@@ -2,7 +2,7 @@
 
 FsBoard turns selected F# decision policies into a spatial board. Follow a `Result` railway or a discriminated-union router, inspect the `match` arms, and run scenarios against the same source.
 
-[Open FsBoard](https://fsboard.vinhtn.me/)
+[Open FsBoard](https://fsboard.vinhtn.me/) · [Essays & notes on vinhtn.me](https://vinhtn.me/writing/)
 
 The browser type-checks source in a Web Worker using pinned `@fable-org/fable-standalone` **3.7.2** and `@fable-org/fable-metadata` **2.2.0**. For policies that satisfy [ROP-CONTRACT-v1](public/lift-spec.md), each scenario runs in a disposable worker with a **150 ms** execution timeout after startup. The board highlights the selected match arms and any stages the scenario bypassed.
 
