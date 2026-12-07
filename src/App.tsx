@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, Blocks, BookOpen, Check, ChevronDown,
-  ChevronRight, FolderInput, Info, Link2, LoaderCircle, Moon,
+  ChevronRight, FolderInput, Info, Link2, LoaderCircle, Monitor, Moon,
   PanelLeftClose, PanelLeftOpen, RotateCcw, ShieldCheck, Sun, Trash2, TriangleAlert, WrapText, X,
 } from 'lucide-react';
 import type { Analysis, AnalysisClient, AnalysisPhase, Definition, Diagnostic, SourceRange } from './analysis/types';
@@ -20,6 +20,10 @@ import { createBlankPolicyWorkspace, EXAMPLES, freshExample } from './workspace/
 import { downloadTextFile, validateWorkspace, workspaceFromHash, type Workspace } from './workspace/model';
 import { exportBoard } from './workspace/export';
 import { useNavigationGuard } from './workspace/useNavigationGuard';
+import {
+  applyDocumentTheme, readStoredTheme, readSystemTheme, resolveTheme,
+  subscribeSystemTheme, writeStoredTheme, type ResolvedTheme, type ThemePreference,
+} from './theme';
 
 const emptyAnalysis: Analysis = { revision: -1, definitions: [], diagnostics: [], elapsedMs: 0, checker: 'unavailable' };
 
@@ -107,7 +111,9 @@ export function App() {
   const [showContext, setShowContext] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [themePreference, setThemePreference] = useState<ThemePreference>(readStoredTheme);
+  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(readSystemTheme);
+  const resolvedTheme = resolveTheme(themePreference, systemTheme);
   const [pendingRange, setPendingRange] = useState<SourceRange | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [sourceWidth, setSourceWidth] = useState<number>();
@@ -578,8 +584,14 @@ export function App() {
 
   const visibleCount = activeDefinitions.filter(d => !d.private && !d.annotation?.samples).length;
 
+  useEffect(() => subscribeSystemTheme(setSystemTheme), []);
+  useEffect(() => {
+    writeStoredTheme(themePreference);
+    applyDocumentTheme(resolvedTheme);
+  }, [themePreference, resolvedTheme]);
+
   return (
-    <div className={`board-app theme-${theme}`}>
+    <div className={`board-app theme-${resolvedTheme}`} data-theme-preference={themePreference}>
       <header className="app-header">
         <div className="header-main">
           <a className="brand" href={location.pathname} onClick={e => e.preventDefault()}>
@@ -630,14 +642,25 @@ export function App() {
         </div>
 
         <div className="header-actions">
-          <button
-            className="icon-btn"
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            aria-label="Toggle theme"
-            onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
-          >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          <div className="theme-switcher" role="group" aria-label="Theme">
+            {([
+              { value: 'system', label: 'System theme', title: `System theme (currently ${systemTheme})`, Icon: Monitor },
+              { value: 'light', label: 'Light theme', title: 'Light theme', Icon: Sun },
+              { value: 'dark', label: 'Dark theme', title: 'Dark theme', Icon: Moon },
+            ] as const).map(({ value, label, title, Icon }) => (
+              <button
+                key={value}
+                type="button"
+                className="theme-btn"
+                title={title}
+                aria-label={label}
+                aria-pressed={themePreference === value}
+                onClick={() => setThemePreference(value)}
+              >
+                <Icon size={14} />
+              </button>
+            ))}
+          </div>
           {reader && (
             <button
               className="button"

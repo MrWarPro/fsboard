@@ -119,7 +119,7 @@ async seed => {
   const download = page.waitForEvent('download');
   await live.getByRole('button', { name: 'Download .fs', exact: true }).click();
   await (await download).saveAs(artifacts + 'Promo15.fs');
-  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await page.getByRole('button', { name: 'Light theme' }).click();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(250);
   const promo1280 = await page.evaluate(() => {

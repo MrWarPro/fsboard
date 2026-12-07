@@ -42,6 +42,7 @@ async seed => {
   await checkScenario('Clear · 12.01%', 'FinanceReview', 'ok');
   assert(await curatedLive.locator('.rop-arms [aria-current=step]').innerText() === 'Clear\nexceedsDiscountLimit 0.12m',
     'Review highlights the exact source branch');
+  await curated.getByRole('button', { name: 'Dark theme' }).click();
   await curated.screenshot({ path: artifacts + 'review-dark-1440.png' });
   await checkScenario('Blocked · 12.01%', 'Hold', 'ok');
   const request = async input => curated.evaluate(async raw => {
@@ -72,7 +73,7 @@ async seed => {
   const mcpValidation = await request({ Product: 'Paper', Quantity: 0 });
   assert(mcpValidation.stages === 3 && mcpValidation.result.trace.stages.map(stage => stage.status).join(',') === 'ok,error,bypassed',
     'WebMCP runs the same three-stage railway');
-  await curated.getByRole('button', { name: 'Toggle theme' }).click();
+  await curated.getByRole('button', { name: 'Light theme' }).click();
   await curated.waitForTimeout(220);
   await curated.screenshot({ path: artifacts + 'validation-stage-2-light-1440.png' });
   await checkScenario('Quantity · 500', 'Accepted ("Paper", 500)', 'ok,ok,ok');
@@ -80,7 +81,7 @@ async seed => {
   await curated.screenshot({ path: artifacts + 'validation-accepted-light-1280.png' });
 
   await curated.setViewportSize({ width: 1440, height: 900 });
-  await curated.getByRole('button', { name: 'Toggle theme' }).click();
+  await curated.getByRole('button', { name: 'Dark theme' }).click();
   await choose.selectOption('saas-plan-change');
   await expectOutcome('ImmediateUpgradeCharged (75)', 60_000);
   await checkScenario('Upgrade at the $75 card limit', 'ImmediateUpgradeCharged (75)', 'ok,ok,bypassed,bypassed');
