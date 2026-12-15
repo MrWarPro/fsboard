@@ -15,7 +15,7 @@ interface Props {
   onTryExample?(): void;
 }
 
-const MCP_SNIPPET = `npm run build:mcp
+const MCP_SNIPPET = `git clone https://github.com/mrwarpro/fsboard.git && cd fsboard && npm ci && npm run build:mcp
 claude mcp add --transport stdio fsboard-mcp -- node /path/to/fsboard/output/mcp/fsboard-mcp.mjs`;
 
 export function GuidePopover({
@@ -32,7 +32,22 @@ export function GuidePopover({
 
   async function copyMcpCommand() {
     try {
-      await navigator.clipboard?.writeText(MCP_SNIPPET);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(MCP_SNIPPET);
+      } else {
+        const text = document.createElement('textarea');
+        const focus = document.activeElement;
+        text.value = MCP_SNIPPET;
+        text.style.cssText = 'position:fixed;left:-9999px';
+        document.body.append(text);
+        try {
+          text.select();
+          if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+        } finally {
+          text.remove();
+          if (focus instanceof HTMLElement) focus.focus();
+        }
+      }
       setCopiedMcp(true);
       setTimeout(() => setCopiedMcp(false), 1500);
     } catch {
@@ -123,6 +138,9 @@ export function GuidePopover({
                 {copiedMcp ? <Check size={12} /> : <Copy size={12} />}
               </button>
             </div>
+            <p className="small-muted">
+              Set <code>FSBOARD_URL=https://fsboard.vinhtn.me/</code> if you want <code>export_board_url</code> to open the hosted web app instead of local <code>http://127.0.0.1:5222/</code>. Use only with source you trust and share links only with people allowed to view it.
+            </p>
             <p className="small-muted">
               <a href="https://github.com/mrwarpro/fsboard/blob/main/mcp/SKILL.md" target="_blank" rel="noreferrer">
                 Codex, Cursor &amp; Antigravity setup <ArrowUpRight size={11} aria-hidden="true" />

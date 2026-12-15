@@ -5,13 +5,19 @@ description: Lift a decision into F# and verify the ROP-CONTRACT-v1 policy with 
 
 # Lift and verify a decision locally (`ROP-CONTRACT-v1`)
 
-From the FsBoard checkout, install the locked dependencies and run `npm run build:mcp` once. The built server uses the installed Fable compiler and reference files. Running it requires Node 22 and works offline.
+Clone FsBoard, install the locked dependencies, and build the MCP server once (Node 22+):
 
-Register the server with a local coding agent. Set `FSBOARD_URL` for share links if your local board uses a different origin or port. The default is `http://127.0.0.1:5222/`.
+```bash
+git clone https://github.com/mrwarpro/fsboard.git && cd fsboard && npm ci && npm run build:mcp
+```
+
+If you already have a local checkout, run `npm ci && npm run build:mcp` from the repository root. The built server uses the installed Fable compiler and reference files and works offline.
+
+Register the server with a local coding agent. `FSBOARD_URL` sets the base URL for `export_board_url` share links: it defaults to `http://127.0.0.1:5222/` (for local `npm run dev`), or set `FSBOARD_URL=https://fsboard.vinhtn.me/` to open generated links directly on the hosted web app without running a local dev server.
 
 - **Claude Code** — `claude mcp add --transport stdio fsboard-mcp -- node /absolute/checkout/output/mcp/fsboard-mcp.mjs`
 - **Codex** — `codex mcp add fsboard-mcp -- node /absolute/checkout/output/mcp/fsboard-mcp.mjs`
-- **Cursor and Antigravity** — add this stdio entry in the agent's MCP settings. Use an absolute path to your checkout.
+- **Cursor and Antigravity** — add this stdio entry in the agent's MCP settings. Use an absolute path to your checkout (set `FSBOARD_URL` to `https://fsboard.vinhtn.me/` if you are not running `npm run dev` locally).
 
 ```json
 {
