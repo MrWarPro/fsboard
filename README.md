@@ -2,7 +2,7 @@
 
 FsBoard turns selected F# decision policies into a spatial board. Follow a `Result` railway or a discriminated-union router, inspect the `match` arms, and run scenarios against the same source.
 
-[Open FsBoard](https://fsboard.vinhtn.me/) · [Essays & notes on vinhtn.me](https://vinhtn.me/writing/)
+[Open FsBoard](https://fsboard.vinhtn.me/) · [Companion essay (F# Advent 2026)](https://vinhtn.me/writing/fsadvent-2026-raising-the-why-above-the-code/) · [More essays on vinhtn.me](https://vinhtn.me/writing/)
 
 [![FsBoard showing Order Promo Policy with Promo.fs on the left and the live Result railway on the right](docs/fsboard-order-promo.png)](https://fsboard.vinhtn.me/)
 
