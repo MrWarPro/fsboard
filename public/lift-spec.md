@@ -13,7 +13,7 @@ Before lifting code into F#:
 1. **Isolate side effects at the caller.** Keep I/O, HTTP, database writes, clock reads (`DateTime.UtcNow`), random numbers, and auth checks outside the policy. Pass facts (dates, counts, reference data, flags) into the policy as fields of the input record.
 2. **Preserve caller-visible semantics.** Keep validation order, error precedence, midpoint/cap rounding, and inclusive vs exclusive numeric boundaries intact. Record concrete test cases from existing tests before refactoring.
 3. **Layer 1 · Pure mechanics (`module private`):** Hold deterministic parsing, normalization, and math in a `module private` helper module (e.g. `OrderMechanics`). Give predicates natural pipe-friendly names and keep key domain thresholds visible at the Layer 2 call site (e.g. `order.DiscountPct |> hasDiscountAbove 0.12m`).
-4. **Layer 2 · Public policy:** Keep public types, `let decide`, named public stages, `/// @board why` rationales, and `/// @board samples` in one top-level module. FsBoard renders Layer 2 as the ROP Switchboard while folding Layer 1 mechanics out of the visual pipeline.
+4. **Layer 2 · Public policy:** Keep public types, `let decide`, named public stages, `/// @board why` rationales, and `/// @board samples` in one top-level module. FsBoard renders Layer 2 as the ROP Switchboard while folding Layer 1 mechanics out of the visual pipeline. When a guard combines or negates checks, prefer a name that states when the branch applies and leave simple comparisons in plain view.
 
 ---
 

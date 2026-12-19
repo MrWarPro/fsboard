@@ -22,7 +22,21 @@ beforeAll(async () => {
 }, 15_000);
 
 describe('Live ROP from checked F# source', () => {
-  it('projects private mechanics and negated guards, then runs all 17 annotated scenarios', async () => {
+  it('recognizes a negated predicate piped from the match input', () => {
+    const checked = runtime.analyze([{ name: 'Guard.fs', content: `module Guard
+type Request = { Qty: int }
+let hasUnits (request: Request) = request.Qty > 0
+let decide (request: Request) =
+    match request with
+    | _ when not (request |> hasUnits) -> "Empty"
+    | _ -> "Ready"
+` }], 1);
+    expect(checked.diagnostics).toEqual([]);
+    const decide = checked.definitions.find(d => d.name === 'decide');
+    expect(decide?.body?.arms?.[0].guardPipe?.negated).toBe(true);
+  });
+
+  it('projects private mechanics and order boundaries, then runs all 17 annotated scenarios', async () => {
     const checked = runtime.analyze([file], 1);
     expect(checked.diagnostics).toEqual([]);
     expect(checked.definitions.filter(d => d.qualifiedName.includes('OrderMechanics')).every(d => d.private)).toBe(true);
@@ -36,7 +50,8 @@ describe('Live ROP from checked F# source', () => {
     expect(validate?.body?.subject?.pipeline?.stages?.at(-1)).toMatchObject({ label: 'parseChannel', targetId: parseChannel?.id });
     expect(evaluate?.body?.binding?.continuation.subject?.pipeline?.stages?.at(-1))
       .toMatchObject({ label: 'salesChannel', targetId: salesChannel?.id });
-    expect(validate?.body?.arms?.[1].guardPipe?.negated).toBe(true);
+    expect(validate?.body?.arms?.[1].guard).toBe('(input.Qty |> isOutsideRange 1 500)');
+    expect(validate?.body?.arms?.[2].guard).toBe('(input |> hasNonPositiveTotal)');
     expect(validate?.annotation?.notes[0].kind).toBe('why');
     const analysis = await runtime.prepareLive([file], checked);
     expect(analysis.live, analysis.liveReason).toBeDefined();
@@ -261,10 +276,34 @@ let samples : (string * Input) list = ["Valid", { Product = "paper"; Qty = 2 }]`
     expect(fallback.trace?.stages.map(stage => stage.armIndex)).toEqual([1, 1, undefined]);
   }, 15_000);
 
+  it('changes only the pending over-limit outcome when applying the guided refund edit', async () => {
+    const { workspace, tryIt } = EXAMPLES.find(e => e.id === 'partial-refund')!;
+    const experiment = tryIt.experiment!;
+    const source = workspace.files[0];
+    expect(source.content.split(tryIt.find)).toHaveLength(2);
+    const outcomes = async (content: string) => {
+      const files = [{ ...source, content }];
+      const checked = await runtime.prepareLive(files, runtime.analyze(files, 8));
+      expect(checked.live, checked.liveReason).toBeDefined();
+      const { emittedJs, stages } = checked.live!;
+      const samples = executeLiveRop(emittedJs, stages, { kind: 'samples' }).scenarios!;
+      return samples.map(({ label, input }) => {
+        const result = executeLiveRop(emittedJs, stages, { kind: 'scenario', input });
+        expect(result.ok, label).toBe(true);
+        return { label, input, outcome: result.caseName };
+      });
+    };
+    const before = await outcomes(source.content);
+    const after = await outcomes(source.content.replace(tryIt.find, experiment.replacement));
+    expect(before.find(s => s.label === experiment.scenario)?.outcome).toBe('Rejected');
+    expect(after).toEqual(before.map(s => s.label === experiment.scenario ? { ...s, outcome: 'Frozen' } : s));
+  }, 15_000);
+
   it('runs each curated live sample', async () => {
     const expected: Record<string, string[]> = {
       review: ['Ready', 'Ready', 'FinanceReview', 'Hold'],
       validation: ['Accepted', 'MissingProduct', 'InvalidQuantity', 'MissingProduct', 'Accepted', 'InvalidQuantity'],
+      'partial-refund': ['Approved', 'Frozen', 'Rejected', 'Rejected', 'Rejected', 'InvalidAmounts', 'InvalidAmounts'],
       'saas-plan-change': [
         'ImmediateUpgradeCharged',
         'RequiresPoApproval',
@@ -322,8 +361,13 @@ let samples : (string * Input) list = ["Valid", { Product = "paper"; Qty = 2 }]`
       expect(checked.live, checked.liveReason).toBeDefined();
       const { emittedJs, stages } = checked.live!;
       const samples = executeLiveRop(emittedJs, stages, { kind: 'samples' }).scenarios!;
-      const cases = samples.map(({ input }) => executeLiveRop(emittedJs, stages, { kind: 'scenario', input }).caseName);
-      expect(cases, id).toEqual(expected[id]);
+      const results = samples.map(({ input }) => executeLiveRop(emittedJs, stages, { kind: 'scenario', input }));
+      expect(results.map(result => result.caseName), id).toEqual(expected[id]);
+      if (id === 'partial-refund') {
+        const statuses = (label: string) => results[samples.findIndex(s => s.label === label)].trace?.stages.map(s => s.status);
+        expect(statuses('$70 · Pending')).toEqual(['ok', 'error', 'bypassed']);
+        expect(statuses('$75 · Pending')).toEqual(['error', 'bypassed', 'bypassed']);
+      }
     }
   }, 15_000);
 

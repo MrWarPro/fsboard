@@ -29,17 +29,31 @@ type MergeDecision =
     | StandardMerge
 
 module private ReviewMechanics =
+    let isOutsideRange (minimum: int) (maximum: int) (value: int) =
+        value < minimum || value > maximum
+
+    let hasNotPassedCi (pr: PullRequestInput) = not pr.CiPassed
+    let isMissingIncidentTicket (pr: PullRequestInput) = not pr.HasIncidentTicket
+    let isMissingDbaApproval (pr: PullRequestInput) = not pr.DbaApproved
+    let requiresDbaApproval (pr: PullRequestInput) =
+        pr.TouchesDbMigration && isMissingDbaApproval pr
+
+    let hasFewerApprovalsThan (required: int) (pr: PullRequestInput) =
+        pr.Approvals < required
+
     let requiredApprovals (largeChangeThreshold: int) (changedLines: int) =
         if changedLines > largeChangeThreshold then 2 else 1
+
+open ReviewMechanics
 
 /// @board why Require valid counts and passing CI before routing, and let hotfixes proceed to review during a release freeze.
 let triage (input: PullRequestInput) : MergeRoute =
     match input with
-    | pr when pr.ChangedLines <= 0 || pr.ChangedLines > 5000 ->
+    | pr when (pr.ChangedLines |> isOutsideRange 1 5000) ->
         Invalid "Changed lines must be between 1 and 5000"
-    | pr when pr.Approvals < 0 || pr.Approvals > 10 ->
+    | pr when (pr.Approvals |> isOutsideRange 0 10) ->
         Invalid "Approvals must be between 0 and 10"
-    | pr when not pr.CiPassed ->
+    | pr when (pr |> hasNotPassedCi) ->
         Invalid "CI checks must pass before merge triage"
     | pr when pr.IsHotfix -> HotfixTrack pr
     | pr when pr.ReleaseFreezeActive ->
@@ -50,27 +64,27 @@ let triage (input: PullRequestInput) : MergeRoute =
 /// @board why Fast-track incident hotfixes after one approval and require DBA sign-off when they touch a migration.
 let evaluateHotfix (input: PullRequestInput) : MergeDecision =
     match input with
-    | pr when not pr.HasIncidentTicket ->
+    | pr when (pr |> isMissingIncidentTicket) ->
         HotfixBlocked "Hotfix requires an active incident ticket"
-    | pr when pr.TouchesDbMigration && not pr.DbaApproved -> AwaitingDbaReview
-    | pr when pr.Approvals < 1 -> AwaitingReviewers (1 - pr.Approvals)
+    | pr when (pr |> requiresDbaApproval) -> AwaitingDbaReview
+    | pr when (pr |> hasFewerApprovalsThan 1) -> AwaitingReviewers (1 - pr.Approvals)
     | _ -> FastTrackMerge
 
 /// @board why Stage database migrations after DBA sign-off and review, with two approvals for changes over 400 lines.
 let evaluateMigration (input: PullRequestInput) : MergeDecision =
-    let requiredApprovals = input.ChangedLines |> ReviewMechanics.requiredApprovals 400
+    let required = input.ChangedLines |> requiredApprovals 400
 
     match input with
-    | pr when not pr.DbaApproved -> AwaitingDbaReview
-    | pr when pr.Approvals < requiredApprovals -> AwaitingReviewers (requiredApprovals - pr.Approvals)
+    | pr when (pr |> isMissingDbaApproval) -> AwaitingDbaReview
+    | pr when (pr |> hasFewerApprovalsThan required) -> AwaitingReviewers (required - pr.Approvals)
     | _ -> StagedMigrationMerge
 
 /// @board why Require two approvals for changes over 400 lines and auto-squash reviewed changes of up to 100 lines.
 let evaluateStandard (input: PullRequestInput) : MergeDecision =
-    let requiredApprovals = input.ChangedLines |> ReviewMechanics.requiredApprovals 400
+    let required = input.ChangedLines |> requiredApprovals 400
 
     match input with
-    | pr when pr.Approvals < requiredApprovals -> AwaitingReviewers (requiredApprovals - pr.Approvals)
+    | pr when (pr |> hasFewerApprovalsThan required) -> AwaitingReviewers (required - pr.Approvals)
     | pr when pr.ChangedLines <= 100 -> AutoSquashMerge
     | _ -> StandardMerge
 

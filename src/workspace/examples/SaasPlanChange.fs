@@ -33,6 +33,12 @@ module private Mechanics =
         | Enterprise -> 799m
         | Cancelled -> 0m
 
+    let isOutsideRange (minimum: int) (maximum: int) (value: int) =
+        value < minimum || value > maximum
+
+    let requiresReactivation (input: PlanChangeInput) = input.CurrentPlan = Cancelled
+    let costsMoreThan currentPlan targetPlan = monthlyPrice targetPlan > monthlyPrice currentPlan
+
     let seatCap tier =
         match tier with
         | Starter -> 5
@@ -47,26 +53,29 @@ module private Mechanics =
         let rounded = System.Decimal.Floor (abs amount * 100m + 0.5m) / 100m
         if amount < 0m then -rounded else rounded
 
+open Mechanics
+
 /// @board why Reject invalid requests in order, then route cancellation and price changes to their own policies.
 let triage (input: PlanChangeInput) : PlanChangeRoute =
     match input.TargetPlan with
-    | _ when input.ActiveSeats <= 0 || input.ActiveSeats > 500 -> Invalid "Active seats must be between 1 and 500"
-    | _ when input.RemainingDays < 0 || input.RemainingDays > 30 -> Invalid "Remaining cycle days must be between 0 and 30"
+    | _ when (input.ActiveSeats |> isOutsideRange 1 500) -> Invalid "Active seats must be between 1 and 500"
+    | _ when (input.RemainingDays |> isOutsideRange 0 30) -> Invalid "Remaining cycle days must be between 0 and 30"
     | _ when input.CardAutoChargeLimitUsd < 0m -> Invalid "Card auto-charge limit cannot be negative"
-    | _ when input.CurrentPlan = Cancelled -> Invalid "Cancelled subscriptions must use reactivation flow"
+    | _ when (input |> requiresReactivation) -> Invalid "Cancelled subscriptions must use reactivation flow"
     | target when target = input.CurrentPlan -> Invalid "Target plan must differ from current plan"
     | Cancelled -> Cancellation input
-    | target when Mechanics.monthlyPrice target > Mechanics.monthlyPrice input.CurrentPlan -> Upgrade input
+    | target when (target |> costsMoreThan input.CurrentPlan) -> Upgrade input
     | _ -> Downgrade input
 
 /// @board why The new plan must fit occupied seats before Finance or the saved card can approve the charge.
 let applyUpgrade (input: PlanChangeInput) : PlanChangeDecision =
     let allowedSeats = Mechanics.seatCap input.TargetPlan
     let priceDelta = Mechanics.monthlyPrice input.TargetPlan - Mechanics.monthlyPrice input.CurrentPlan
+    let autoChargeLimit = input.CardAutoChargeLimitUsd
     let charge = Mechanics.prorate priceDelta input.RemainingDays |> Mechanics.roundUsd
     match input.ActiveSeats with
     | seats when seats > allowedSeats -> DowngradeOrSeatCapBlocked (seats, allowedSeats)
-    | _ when charge > input.CardAutoChargeLimitUsd -> RequiresPoApproval charge
+    | _ when charge > autoChargeLimit -> RequiresPoApproval charge
     | _ -> ImmediateUpgradeCharged charge
 
 /// @board why Schedule the downgrade and its credit only when the lower tier can fit occupied seats.

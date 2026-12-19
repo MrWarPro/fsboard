@@ -15,8 +15,10 @@ module private OrderMechanics =
         | "partner" -> Some Partner
         | _ -> None
 
-    let hasDeliverableUnits (input: OrderInput) = input.Qty > 0 && input.Qty <= 500
-    let hasPositiveTotal (input: OrderInput) = input.OrderTotal > 0m
+    let isOutsideRange (minimum: int) (maximum: int) (value: int) =
+        value < minimum || value > maximum
+
+    let hasNonPositiveTotal (input: OrderInput) = input.OrderTotal <= 0m
     let hasNegativeDiscount pct = pct < 0m
     let hasDiscountAbove limit pct = pct > limit
     let settleNetTotal total pct =
@@ -40,9 +42,9 @@ module OrderPromoPolicy =
     let validateOrder (input: OrderInput) : Result<ValidatedOrder, ValidationError> =
         match input.Channel |> parseChannel with
         | None -> Error (InvalidOrder "Unknown sales channel")
-        | Some _ when not (input |> hasDeliverableUnits) ->
+        | Some _ when (input.Qty |> isOutsideRange 1 500) ->
             Error (InvalidOrder "Order quantity must be deliverable (1–500)")
-        | Some _ when not (input |> hasPositiveTotal) ->
+        | Some _ when (input |> hasNonPositiveTotal) ->
             Error (InvalidOrder "Order total must be positive")
         | Some ch -> Ok (ValidatedOrder (ch, input))
 
