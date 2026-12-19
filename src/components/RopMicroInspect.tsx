@@ -64,6 +64,12 @@ export function RopMicroInspect({ stage, definitions, executable, scenarioLabel,
   const activeArm = stage.run?.armIndex;
   const bypassed = stage.run?.status === 'bypassed';
 
+  function armTone(arm: MatchArm): RailTone {
+    const name = arm.returnCase?.name ?? arm.bodyView?.outcome?.case.name ?? '';
+    if (name === 'Error') return outcomeTitle(arm).detail === 'Frozen' ? 'warn' : 'error';
+    return name === 'Ok' ? 'ok' : toneForCase(name);
+  }
+
   const helpers = (stage.definition?.references ?? [])
     .map(id => definitions.find(d => d.id === id))
     .filter((d): d is Definition => !!d && d.kind === 'function' && d.id !== stage.definition?.id);
@@ -209,8 +215,7 @@ export function RopMicroInspect({ stage, definitions, executable, scenarioLabel,
             <ol className="rop-micro-stack">
               {stage.arms.map((arm, idx) => {
                 const active = executable && !bypassed && activeArm === idx;
-                const caseName = arm.returnCase?.name ?? arm.bodyView?.outcome?.case.name ?? '';
-                const tone: RailTone = caseName === 'Error' ? 'error' : caseName === 'Ok' ? 'ok' : toneForCase(caseName);
+                const tone = armTone(arm);
                 const status = !executable
                   ? ''
                   : bypassed
@@ -250,8 +255,7 @@ export function RopMicroInspect({ stage, definitions, executable, scenarioLabel,
             <ol className="rop-micro-stack">
               {stage.arms.map((arm, idx) => {
                 const active = executable && !bypassed && activeArm === idx;
-                const caseName = arm.returnCase?.name ?? arm.bodyView?.outcome?.case.name ?? '';
-                const tone: RailTone = caseName === 'Error' ? 'error' : caseName === 'Ok' ? 'ok' : toneForCase(caseName);
+                const tone = armTone(arm);
                 const dimmed = executable && (bypassed || (activeArm !== undefined && !active));
                 const out = outcomeTitle(arm);
                 return (

@@ -8,7 +8,9 @@ FsBoard turns selected F# decision policies into a spatial board. Follow a `Resu
 
 The browser type-checks source in a Web Worker using pinned `@fable-org/fable-standalone` **3.7.2** and `@fable-org/fable-metadata` **2.2.0**. For policies that satisfy [ROP-CONTRACT-v1](public/lift-spec.md), each scenario runs in a disposable worker with a **150 ms** execution timeout after startup. Two doc-comment conventions drive the board from the same `.fs` file: `/// @board why` attaches business rationale to a stage card, and `/// @board samples` marks the typed scenarios replayed against it. The board highlights the selected match arms and any stages the scenario bypassed.
 
-Included presets: **Order Promo Policy** (validation gate + channel discount railway), **Order Credit Review** (single-stage credit and discount policy), **Validation Railway** (multi-stage `Result.bind` checks), **SaaS Plan Change (3-Way Router)** (discriminated-union routing across upgrade, downgrade, and cancellation tracks), and **PR & Release Gate (3-Way Router)** (3-way router with release-freeze and invalid short-circuits).
+Included presets: **Order Promo Policy** (validation gate + channel discount railway), **Order Credit Review** (single-stage credit and discount policy), **Validation Railway** (multi-stage `Result.bind` checks), **SaaS Plan Change (3-Way Router)** (discriminated-union routing across upgrade, downgrade, and cancellation tracks), **PR & Release Gate (3-Way Router)** (3-way router with release-freeze and invalid short-circuits), and **Partial Refund** (refund limit before chargeback review).
+
+In **Partial Refund**, choose **Try a change** to walk through a pending chargeback. Run `$75 · Pending`, inspect the two checks in `decide`, then choose **Swap & replay**. The same request now stops at the dispute check (`Frozen`) instead of the balance check (`Rejected`). **Undo swap** restores the original order. **Done** keeps the change in your local session.
 
 A `#board=` link carries the selected source and context in the URL fragment. It opens as a static, read-only snapshot with locally recomputed diagnostics. **Make a local copy** enables editing. **Trust & run scenarios** enables execution. Share links with people who can see the included source. SVG and PNG exports provide a static reading layout.
 
@@ -32,7 +34,7 @@ npm run build:mcp
 dotnet fsi --warnaserror --exec tests/parity.fsx
 ```
 
-The final command requires a .NET SDK with F# Interactive. It checks the five curated presets against expected .NET outcomes.
+The final command requires a .NET SDK with F# Interactive. It checks the six curated presets against expected .NET outcomes.
 
 ## Local MCP and WebMCP
 

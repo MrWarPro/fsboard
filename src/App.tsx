@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, ArrowUpRight, Blocks, BookOpen, Check, ChevronDown,
-  ChevronRight, FolderInput, Info, Link2, LoaderCircle, Monitor, Moon,
-  PanelLeftClose, PanelLeftOpen, RotateCcw, ShieldCheck, Sun, Trash2, TriangleAlert, WrapText, X,
+  ArrowDown, ArrowUp, Blocks, BookOpen, Check, ChevronDown,
+  ChevronRight, FolderInput, Github, Info, Link2, LoaderCircle, Monitor, Moon,
+  PanelLeftClose, PanelLeftOpen, RotateCcw, Sun, Trash2, TriangleAlert, WrapText, X,
 } from 'lucide-react';
 import type { Analysis, AnalysisClient, AnalysisPhase, Definition, Diagnostic, SourceRange } from './analysis/types';
 import { runRopInSandbox } from './analysis/sandboxClient';
 import { filesWorkspace, projectForAgent } from './mcp/contract';
 import { registerWebMcp, type WebMcpActions } from './mcp/webAdapter';
 import { createAnalysisClient } from './analysis/client';
+import { EditHint } from './components/EditHint';
 import { GuidePopover } from './components/GuidePopover';
 import { LiveRopPanel, type RopSampleSelection } from './components/LiveRopPanel';
 import { liveRopSource, type LiveRopArtifact, type LiveRopPlan } from './analysis/liveRop';
@@ -90,7 +91,9 @@ function initialState() {
 export function App() {
   const [initial] = useState(initialState);
   const [liveFallback, setLiveFallback] = useState<{ revision: number; message: string }>();
-  const [replay, setReplay] = useState<{ revision: number; selection: RopSampleSelection }>();
+  const [replay, setReplay] = useState<{ revision: number; selection: RopSampleSelection | { label: string } }>();
+  const [showEditHint, setShowEditHint] = useState(false);
+  const [guideResult, setGuideResult] = useState<{ label?: string; outcome?: string }>();
   const [workspace, setWorkspace] = useState<Workspace>(initial.workspace);
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [reader, setReader] = useState(initial.reader);
@@ -186,6 +189,9 @@ export function App() {
     setTrusted(false);
     setLiveFallback(undefined);
     setReplay(undefined);
+    lastRopSelection.current = undefined;
+    setGuideResult(undefined);
+    setShowEditHint(false);
     setWorkspace(next);
     setRevision(++latestRevision.current);
     setAnalysis(emptyAnalysis);
@@ -225,16 +231,31 @@ export function App() {
     const end = Math.max(start + 1, offset(pendingRange.endLine, pendingRange.endColumn));
     editor.current.focus();
     editor.current.setSelectionRange(start, end);
-    editor.current.scrollTop = Math.max(0, (pendingRange.startLine - 4) * 22);
-    setScrollTop(editor.current.scrollTop);
+    const area = editor.current;
+    area.scrollLeft = 0;
+    if (wordWrap) {
+      // Measure the wrapped lines above the selection at the editor's actual width.
+      const probe = area.cloneNode(false) as HTMLTextAreaElement;
+      probe.style.cssText = `position:absolute;visibility:hidden;height:0;width:${area.clientWidth}px;padding-block:0;overflow:hidden`;
+      probe.value = area.value.slice(0, start) + ' ';
+      area.after(probe);
+      area.scrollTop = Math.max(0, probe.scrollHeight - 4 * 22);
+      probe.remove();
+    } else {
+      area.scrollTop = Math.max(0, (pendingRange.startLine - 4) * 22);
+    }
+    setScrollTop(area.scrollTop);
     setPendingRange(null);
-  }, [file, pendingRange, showSource, mobilePane]);
+  }, [file, pendingRange, showSource, mobilePane, wordWrap]);
 
-  function editFiles(files: Workspace['files']) {
+  function editFiles(files: Workspace['files'], selection: RopSampleSelection | { label: string } | undefined = lastRopSelection.current) {
     try {
       const validated = validateWorkspace({ ...workspace, files });
       setWorkspace(w => ({ ...w, files: validated.files }));
-      setRevision(++latestRevision.current);
+      setGuideResult(undefined);
+      const nextRevision = ++latestRevision.current;
+      setReplay(selection ? { revision: nextRevision, selection } : undefined);
+      setRevision(nextRevision);
       setDirty(true);
       setNotice('');
     } catch (e) {
@@ -336,26 +357,77 @@ export function App() {
     editFiles(files);
   }
 
-  function tryChange() {
+  function highlightEdit(content?: string, snippet?: string) {
     if (!example) return;
-    const target = workspace.files.find(f => f.name === example.tryIt.file);
+    const { file: fileName } = example.tryIt;
+    const find = snippet ?? example.tryIt.find;
+    const target = workspace.files.find(f => f.name === fileName);
     if (!target) return;
     setShowSource(true);
     setMobilePane('source');
-    setActiveFile(target.name);
-    const idx = target.content.indexOf(example.tryIt.find);
-    if (idx >= 0) {
-      const startLine = target.content.slice(0, idx).split('\n').length;
-      const startColumn = idx - target.content.lastIndexOf('\n', idx - 1) - 1;
-      setPendingRange({
-        fileName: target.name,
-        startLine,
-        startColumn,
-        endLine: startLine,
-        endColumn: startColumn + example.tryIt.find.length,
-      });
-    }
+    setShowDiagnostics(false);
+    setActiveFile(fileName);
+    const source = content ?? target.content;
+    const start = source.indexOf(find);
+    if (start < 0 || start !== source.lastIndexOf(find)) return;
+    const before = source.slice(0, start).split('\n');
+    const lines = find.split('\n');
+    const startColumn = before.at(-1)!.length;
+    setPendingRange({
+      fileName, startLine: before.length, startColumn,
+      endLine: before.length + lines.length - 1,
+      endColumn: (lines.length === 1 ? startColumn : 0) + lines.at(-1)!.length,
+    });
   }
+
+  function tryChange() {
+    if (!example || reader) return;
+    setShowEditHint(true);
+    if (!example.tryIt.experiment) highlightEdit();
+  }
+
+  function runGuideScenario() {
+    const scenario = example?.tryIt.experiment?.scenario;
+    if (!scenario) return;
+    setMobilePane('board');
+    setGuideResult(undefined);
+    setReplay({ revision, selection: { label: scenario } });
+  }
+
+  const guide = example?.tryIt;
+  const presetSource = example?.workspace.files.find(f => f.name === guide?.file)?.content;
+  const guideOrder = file.content === presetSource ? 'original'
+    : guide?.experiment && file.content === presetSource?.replace(guide.find, guide.experiment.replacement)
+      ? 'reversed' : 'custom';
+
+  function swapChecks(reverse: boolean) {
+    if (!guide?.experiment || reader || guideOrder !== (reverse ? 'reversed' : 'original')) return;
+    const { scenario, replacement } = guide.experiment;
+    const from = reverse ? replacement : guide.find;
+    const to = reverse ? guide.find : replacement;
+    const content = file.content.replace(from, to);
+    editFiles(workspace.files.map(f => f.name === file.name ? { ...f, content } : f), { label: scenario });
+    if (reverse && example && workspace.files.length === 1) {
+      const original = example.workspace;
+      setDirty(workspace.notes !== original.notes || workspace.question !== original.question || workspace.title !== original.title);
+    }
+    highlightEdit(content, to);
+  }
+
+  function closeGuide() {
+    setShowEditHint(false);
+    setMobilePane('board');
+    requestAnimationFrame(() => workspaceRef.current?.querySelector<HTMLButtonElement>('.rop-try-change')?.focus());
+  }
+
+  useEffect(() => {
+    if (!showEditHint || showShare || showContext || showDiagnostics) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) closeGuide();
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [showEditHint, showShare, showContext, showDiagnostics]);
 
   const errorCount = current ? analysis.diagnostics.filter(d => d.source === 'compiler' && d.severity === 'error').length : 0;
   const warnings = current ? analysis.diagnostics.filter(d => d.source === 'compiler' && d.severity === 'warning').length : 0;
@@ -576,7 +648,10 @@ export function App() {
               <X size={14} />
             </button>
           </header>
-          <div className="diag-popover-body">{renderDiagnosticList()}</div>
+          <div className="diag-popover-body">
+            {current && unsupportedCount > 0 && <p className="warning-text">{unsupportedCount} unsupported</p>}
+            {renderDiagnosticList()}
+          </div>
         </section>
       )}
     </div>
@@ -661,6 +736,11 @@ export function App() {
               </button>
             ))}
           </div>
+          <a className="button github-link" href="https://github.com/mrwarpro/fsboard" target="_blank" rel="noreferrer"
+            aria-label="GitHub" title="View FsBoard on GitHub">
+            <Github size={15} aria-hidden="true" />
+            <span>GitHub</span>
+          </a>
           {reader && (
             <button
               className="button"
@@ -921,9 +1001,11 @@ export function App() {
               stage.targetId === `${file.name}::Promo.OrderPromoPolicy.evaluatePromoPolicy`)
               ? readPromoThreshold(file.content) : undefined}
             replay={replay?.revision === revision ? replay.selection : undefined}
-            onSelectionChange={selection => { lastRopSelection.current = selection; }}
-            onThreshold={(bps, selection) => {
-              setReplay(selection ? { revision: revision + 1, selection } : undefined);
+            onSelectionChange={(selection, outcome) => {
+              lastRopSelection.current = selection;
+              if (showEditHint) setGuideResult(outcome ? { label: selection.label, outcome } : undefined);
+            }}
+            onThreshold={bps => {
               const content = changePromoThreshold(file.content, bps);
               editFiles(workspace.files.map(source => source.name === file.name ? { ...source, content } : source));
               const lines = content.split('\n');
@@ -951,6 +1033,8 @@ export function App() {
                 workspace.notes,
               ).catch(err => setNotice(String(err)));
             }}
+            guideOpen={showEditHint && showSource && !!example?.tryIt.experiment}
+            onTryChange={example?.tryIt.experiment && !reader ? tryChange : undefined}
             onReset={dirty && example && !reader ? () => resetExample(example.id) : undefined}
             onSource={goSource}
             onFallback={onLiveFallback}
@@ -1022,31 +1106,11 @@ export function App() {
             </>
           )}
         </section>
+        {showEditHint && example && !reader && file.name === example.tryIt.file && (
+          <EditHint guide={example.tryIt} order={guideOrder} result={guideResult}
+            onRun={runGuideScenario} onHighlight={highlightEdit} onSwap={swapChecks} onClose={closeGuide} />
+        )}
       </main>
-
-      <footer className="app-footer">
-        <span className="footer-left">
-          <ShieldCheck size={11} />
-          <span>Runs in your browser</span>
-        </span>
-        <span className="footer-right">
-          {unsupportedCount > 0 && <>
-            <span className="warning-text footer-detail">{unsupportedCount} unsupported</span>
-            <span className="footer-sep" aria-hidden="true">·</span>
-          </>}
-          <a href="https://vinhtn.me/writing/" target="_blank" rel="noreferrer">
-            vinhtn.me <ArrowUpRight size={11} />
-          </a>
-          <span className="footer-sep" aria-hidden="true">·</span>
-          <a href="https://github.com/mrwarpro/fsboard" target="_blank" rel="noreferrer">
-            GitHub <ArrowUpRight size={11} />
-          </a>
-          <span className="footer-sep" aria-hidden="true">·</span>
-          <a href="https://www.stewie.sh/products/breadboard" target="_blank" rel="noreferrer">
-            Stewie Breadboard <ArrowUpRight size={11} />
-          </a>
-        </span>
-      </footer>
 
       <input ref={filePicker} type="file" multiple accept=".fs,.fsx,.json" hidden onChange={e => void importFiles(e.target.files)} />
       {showShare && (

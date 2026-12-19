@@ -24,7 +24,7 @@ async seed => {
   });
   await curated.goto(base + '?example=review');
   const choose = curated.getByLabel('Choose example');
-  assert(await choose.locator('option:not([disabled])').count() === 5, 'Five curated ROP examples in the menu');
+  assert(await choose.locator('option:not([disabled])').count() === 6, 'Six curated ROP examples in the menu');
   const curatedLive = curated.getByRole('region', { name: 'Run checked F# policy' });
   await curatedLive.waitFor({ timeout: 120_000 });
   const expectOutcome = (value, timeout = 30_000) => curated.waitForFunction(
@@ -99,6 +99,64 @@ async seed => {
   await checkScenario('Failing CI blocks a hotfix during freeze', 'RejectedPr ("CI checks must pass before merge triage")', 'ok,bypassed,bypassed,bypassed');
   assert(await curatedLive.locator('.rop-wire[data-bypass].is-active').count() === 1, 'Invalid route activates direct overpass wire');
 
+  await choose.selectOption('partial-refund');
+  await expectOutcome('Approved (70)');
+  await curated.getByRole('button', { name: 'Hide source' }).click();
+  assert(await curatedLive.locator('.rop-wire-label').getByText('RefundRequest', { exact: true }).count() === 0,
+    'Passing the same input type through both gates does not repeat its label');
+  assert(await curatedLive.getByRole('button', { name: 'RefundRequest', exact: true }).isVisible(),
+    'The input node still identifies the shared record');
+  await curatedLive.getByRole('button', { name: 'Inspect checkRefundLimit match cases' }).click();
+  const matchedGuard = curatedLive.locator('[data-micro-active="true"] .rop-micro-guard');
+  await checkScenario('$0 · Invalid request', 'InvalidAmounts', 'error,bypassed,bypassed');
+  assert(await matchedGuard.textContent() === 'when (request |> hasInvalidAmounts)', 'Invalid amounts use a named guard');
+  await checkScenario('$70.01 · No dispute', 'Rejected ("Exceeds remaining balance")', 'error,bypassed,bypassed');
+  assert(await matchedGuard.textContent() === 'when (request |> exceedsRemainingBalance)', 'One cent over matches the balance guard');
+  await curatedLive.getByRole('button', { name: 'Close stage inspector' }).click();
+  await checkScenario('$70 · No dispute', 'Approved (70)', 'ok,ok,ok');
+  const tryChange = curatedLive.getByRole('button', { name: 'Try a change' });
+  const guide = curated.getByRole('dialog', { name: 'Try a change' });
+  const action = name => guide.getByRole('button', { name, exact: true }).click();
+  await tryChange.click();
+  assert(await curated.getByTestId('rop-outcome').innerText() === 'Approved (70)', 'Opening the guide preserves the scenario');
+  await action('Collapse guide');
+  await action('Expand guide');
+  await action('Run $75 · Pending');
+  await expectOutcome('Rejected ("Exceeds remaining balance")');
+  await action('Show checks in F#');
+  const refund = curated.getByRole('textbox', { name: 'F# source PartialRefund.fs' });
+  const original = await refund.inputValue();
+  const highlighted = () => refund.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
+  assert(await highlighted() === '    |> checkRefundLimit\n    |> Result.bind checkDispute', 'Guide selects both checks');
+  await action('Back');
+  await action('Show checks in F#');
+  assert(await refund.inputValue() === original, 'Inspecting the checks does not edit source');
+  await action('Swap & replay');
+  assert(await highlighted() === '    |> checkDispute\n    |> Result.bind checkRefundLimit', 'New F# order stays selected');
+  await expectOutcome('Frozen');
+  assert(await curatedLive.getByRole('button', { name: '$75 · Pending' }).getAttribute('aria-pressed') === 'true',
+    'The same pending refund replays after the edit');
+  assert(await curatedLive.locator('.rop-previous').innerText() === 'Previously Rejected', 'Prior outcome remains visible');
+  assert(await curatedLive.locator('.rop-wire[data-bypass].is-active.tone-warn').count() === 1, 'Freeze rail is amber');
+  assert(await curatedLive.locator('.rop-outcome.is-active.tone-warn').count() === 1, 'Frozen is a hold');
+  assert(await guide.locator('.edit-comparison').innerText().then(text => /Rejected[\s\S]*Frozen/.test(text)), 'Compare both live results');
+  await action('Undo swap');
+  await expectOutcome('Rejected ("Exceeds remaining balance")');
+  assert(await refund.inputValue() === original, 'Undo restores the exact source');
+  await action('Swap & replay');
+  await expectOutcome('Frozen');
+  await action('Done');
+  assert(!await guide.count(), 'Done closes the guide');
+  await curatedLive.getByRole('button', { name: 'Inspect checkDispute match cases' }).click();
+  assert(await curatedLive.locator('.rop-micro-row.is-active.tone-warn').count() === 2, 'Both inspector rows use hold tone');
+  await curatedLive.getByRole('button', { name: 'Reset example' }).click();
+  await expectOutcome('Approved (70)');
+  assert(await refund.inputValue() === original, 'Reset restores the preset');
+  await refund.fill(original + '\n// keep this edit');
+  await tryChange.click();
+  assert(await guide.getByText('Custom source detected').count() === 1, 'Guide protects manual changes');
+  await action('Close');
+  assert((await refund.inputValue()).includes('keep this edit'), 'Custom edits survive');
   await curated.close();
   assert(errors.length === 0, errors.join('\n'));
   assert(unexpectedRequests.length === 0, 'Unexpected network requests: ' + unexpectedRequests.join(','));

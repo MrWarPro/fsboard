@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   ArrowUpRight, ChevronDown, ChevronRight, Code2, Copy, Download, GripHorizontal,
-  ImageDown, LoaderCircle, Maximize2, Minus, Play, Plus, RotateCcw, ShieldCheck, TriangleAlert, X,
+  ImageDown, Lightbulb, LoaderCircle, Maximize2, Minus, Play, Plus, RotateCcw, ShieldCheck, TriangleAlert, X,
 } from 'lucide-react';
 import { terminalExpression } from '../analysis/expression';
 import type { LiveRopArtifact, LiveRopPlan } from '../analysis/liveRop';
@@ -14,6 +14,8 @@ import { RopMicroInspect } from './RopMicroInspect';
 export interface RopSampleSelection {
   input: unknown;
   index?: number;
+  label?: string;
+  inputSchema?: string;
 }
 
 interface TrustAction {
@@ -32,9 +34,11 @@ interface Props {
   diagnostics?: Diagnostic[];
   staleReason?: string;
   threshold?: number;
-  replay?: RopSampleSelection;
+  replay?: RopSampleSelection | { label: string };
+  guideOpen?: boolean;
+  onTryChange?(): void;
   status: ReactNode;
-  onSelectionChange?(selection?: RopSampleSelection): void;
+  onSelectionChange?(selection: RopSampleSelection, outcome?: string): void;
   onThreshold(bps: number, lastRun?: RopSampleSelection): void;
   onSource(range: SourceRange): void;
   onCopy?(): void;
@@ -57,6 +61,7 @@ function Why({ definition, onSource }: { definition?: Definition; onSource: Prop
 }
 
 function toneForCase(name: string): RailTone {
+  if (name === 'Frozen') return 'warn';
   // Color is only a visual cue. Outcomes and active tracks come from F#.
   if (/reject|denied|fail|invalid|blocked/i.test(name)) return 'error';
   if (/review|pending|hold|defer/i.test(name)) return 'warn';
@@ -69,10 +74,12 @@ function toneGroupLabel(tone: RailTone): string {
   return 'Approved / Ok';
 }
 
-export function LiveRopPanel({ artifact, executable, trust, definitions, diagnostics, staleReason, threshold, replay, status, onSelectionChange, onThreshold, onSource, onCopy, onDownload, onExport, onReset, onFallback }: Props) {
+export function LiveRopPanel({ artifact, executable, trust, definitions, diagnostics, staleReason, threshold, replay, guideOpen, onTryChange, status, onSelectionChange, onThreshold, onSource, onCopy, onDownload, onExport, onReset, onFallback }: Props) {
   const [samples, setSamples] = useState<NonNullable<SandboxExecutionResult['scenarios']>>();
   const [lastRun, setLastRun] = useState<RopSampleSelection>();
   const [result, setResult] = useState<SandboxExecutionResult>();
+  const [previousCase, setPreviousCase] = useState<string>();
+  const lastOutcome = useRef<{ input: string; name?: string } | undefined>(undefined);
   const [running, setRunning] = useState(false);
   const [copied, setCopied] = useState(false);
   const [inputJson, setInputJson] = useState('');
@@ -82,7 +89,9 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
   const [custom, setCustom] = useState(false);
   const [inspectedStageId, setInspectedStageId] = useState<string>();
   const [flightSeq, setFlightSeq] = useState(0);
-  const [zoom, setZoom] = useState(1);
+  const [autoZoom, setAutoZoom] = useState(1);
+  const [manualZoom, setZoom] = useState<number>();
+  const zoom = manualZoom ?? autoZoom;
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(false);
   const [nodeOffsets, setNodeOffsets] = useState<Record<string, { x: number; y: number }>>({});
@@ -96,7 +105,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
     setLimit(String(threshold ?? ''));
   }, [threshold]);
   useEffect(() => {
-    setZoom(1);
+    setZoom(undefined);
     setPan({ x: 0, y: 0 });
     setNodeOffsets({});
     setNodeWidths({});
@@ -115,6 +124,23 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
 
+  // Fit modest desktop overflow without shrinking text to fit a phone or overriding manual zoom.
+  useEffect(() => {
+    const container = scrollRef.current;
+    const grid = board.current;
+    if (!container || !grid) return;
+    const measure = () => {
+      const ratio = (container.clientWidth - 20) / grid.offsetWidth;
+      setAutoZoom(window.innerWidth <= 680 || !grid.offsetWidth ? 1
+        : Math.min(1, Math.max(0.78, Math.floor(ratio * 100) / 100)));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    observer.observe(grid);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -122,7 +148,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       const factor = event.deltaY < 0 ? 1.1 : 0.9;
-      setZoom(prev => Math.min(1.5, Math.max(0.45, Number((prev * factor).toFixed(2)))));
+      setZoom(prev => Math.min(1.5, Math.max(0.45, Number(((prev ?? zoomRef.current) * factor).toFixed(2)))));
       setLayoutTick(t => t + 1);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -141,14 +167,27 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
         return;
       }
       setSamples(scenarios);
-      const index = artifact.featuredSamples?.find(index => !!scenarios[index]) ?? 0;
-      const initial = replay ?? { input: scenarios[index].input, index };
+      // A sample may move or change during an edit. Read its fresh input by label.
+      const label = replay?.label;
+      const match = scenarios.findIndex(sample => sample.label === label);
+      const index = match >= 0 ? match : artifact.featuredSamples?.find(i => !!scenarios[i]) ?? 0;
+      const custom = replay && 'input' in replay && replay.index === undefined
+        && replay.inputSchema === JSON.stringify(artifact.inputFields);
+      const initial = custom ? replay : { ...scenarios[index], index };
+      setPreviousCase(undefined);
       setLastRun(initial);
       selectionCallbackRef.current?.(initial);
       setRunning(true);
       setInputJson(JSON.stringify(initial.input, null, 2));
       const next = await runRopInSandbox(artifact, { kind: 'scenario', input: initial.input }, controller.signal);
       if (!controller.signal.aborted) {
+        const prior = lastOutcome.current;
+        const input = JSON.stringify(initial.input);
+        if (replay && prior?.input === input && next.caseName && prior.name !== next.caseName) {
+          setPreviousCase(prior.name);
+        }
+        lastOutcome.current = { input, name: next.caseName };
+        selectionCallbackRef.current?.(initial, next.caseName);
         setResult(next);
         setFlightSeq(seq => seq + 1);
         setRunning(false);
@@ -175,7 +214,10 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
 
   async function run(input: unknown, index?: number) {
     if (running || !executable || !('emittedJs' in artifact)) return;
-    const selection = { input, index };
+    const selection = index === undefined
+      ? { input, inputSchema: JSON.stringify(artifact.inputFields) }
+      : { input, index, label: samples?.[index]?.label };
+    setPreviousCase(undefined);
     setLastRun(selection);
     selectionCallbackRef.current?.(selection);
     setRunning(true);
@@ -185,6 +227,8 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
     const signal = controllerRef.current?.signal;
     const reply = await runRopInSandbox(artifact, { kind: 'scenario', input }, signal);
     if (!signal?.aborted) {
+      lastOutcome.current = { input: JSON.stringify(input), name: reply.caseName };
+      selectionCallbackRef.current?.(selection, reply.caseName);
       setResult(reply);
       setFlightSeq(seq => seq + 1);
       setRunning(false);
@@ -212,7 +256,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
   const makeOutcomes = (channel: 'Ok' | 'Error', cases: typeof successCases) =>
     (cases.length ? cases : [{ name: channel === 'Ok' && !artifact.errorType ? 'Decision' : channel, type: '' }])
       .map(({ name }, index) => ({
-        name, id: `${channel}-${index}`, tone: channel === 'Error' ? 'error' as const : toneForCase(name),
+        name, id: `${channel}-${index}`, tone: channel === 'Error' && name !== 'Frozen' ? 'error' as const : toneForCase(name),
         active: (track === channel || (track === 'Decision' && channel === 'Ok'))
           && (!cases.length || name === result?.caseName),
       }));
@@ -281,6 +325,9 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
     return visited.size;
   };
 
+  // Reserve label space only when a check changes the type carried along the rail.
+  const railType = (stage: typeof stages[number]) =>
+    stage.inputType === stage.successType ? undefined : stage.successType;
   const rails: RopRail[] = [{ from: 'input', to: 'stage-0', tone: 'input', active: Boolean(lastRun), step: 0 }];
   for (const stage of stages) {
     const { index, run } = stage;
@@ -322,7 +369,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
         to: `stage-${stage.nextStageIndex}`,
         tone: 'ok',
         active: stageActive,
-        label: stage.successType,
+        label: railType(stage),
         step: nextStep,
       });
     } else {
@@ -365,6 +412,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
         const active = run?.status === 'error' && error.active;
         if (!active && errors.length > 1) continue;
         const bypassed = reachableDownstreamCount(index);
+        const stop = error.tone === 'warn' ? error.name : 'Error';
         rails.push({
           from: `error-${index}`,
           to: error.id,
@@ -372,7 +420,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
           active,
           bypass: true,
           step: nextStep,
-          label: active ? bypassed ? `Error · bypasses ${bypassed} ${bypassed === 1 ? 'stage' : 'stages'}` : 'Error' : undefined,
+          label: active ? bypassed ? `${stop} · bypasses ${bypassed} ${bypassed === 1 ? 'stage' : 'stages'}` : stop : undefined,
         });
       }
     }
@@ -499,15 +547,21 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
     setLayoutTick(t => t + 1);
   };
 
+  useEffect(() => {
+    if (!guideOpen || window.innerWidth <= 680) return;
+    const frame = requestAnimationFrame(fitView);
+    return () => cancelAnimationFrame(frame);
+  }, [guideOpen]);
+
   const resetLayout = () => {
-    setZoom(1);
+    setZoom(undefined);
     setPan({ x: 0, y: 0 });
     setNodeOffsets({});
     setNodeWidths({});
     setLayoutTick(t => t + 1);
   };
 
-  const hasLayoutOverrides = zoom !== 1 || pan.x !== 0 || pan.y !== 0
+  const hasLayoutOverrides = manualZoom !== undefined && zoom !== autoZoom || pan.x !== 0 || pan.y !== 0
     || Object.keys(nodeOffsets).length > 0 || Object.keys(nodeWidths).length > 0;
 
   const decoratedSamples = (samples ?? []).map((sample, index) => ({ ...sample, index }));
@@ -522,7 +576,8 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
       <Play size={11} aria-hidden="true" />{label}
     </button>;
 
-  const activeTone = outcomes.find(outcome => outcome.active)?.tone ?? (track === 'Error' || result?.error ? 'error' : 'input');
+  const activeErrorTone = errors.find(outcome => outcome.active)?.tone;
+  const activeTone = activeErrorTone ?? outcomes.find(outcome => outcome.active)?.tone ?? (track === 'Error' || result?.error ? 'error' : 'input');
   const record = lastRun?.input && typeof lastRun.input === 'object' ? lastRun.input as Record<string, unknown> : undefined;
   const rawOutcome = !executable && !result
     ? trust?.readOnly === false ? 'Not run · awaiting trust' : 'Not run · read-only'
@@ -533,7 +588,10 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
   const limitDirty = threshold !== undefined && limit !== '' && Number(limit) !== threshold;
   const sourceButton = (definition: Definition | undefined, label: string) =>
     <button type="button" className="rop-source-link" disabled={!definition} onClick={() => definition && onSource(definition.range)}
-      title={`Open ${label} in source`}>{label}<ArrowUpRight size={12} aria-hidden="true" /></button>;
+      title={`Open ${label} in source`} aria-label={label}>
+      <span>{label.split(/(?=[A-Z][a-z])/).map((part, i) => <span key={i}>{i > 0 && <wbr />}{part}</span>)}</span>
+      <ArrowUpRight size={12} aria-hidden="true" />
+    </button>;
   const renderOutcome = (outcome: typeof outcomes[number]) => {
     const detail = outcome.active ? formatOutcomeDetail(result?.displayText, outcome.name) : '';
     return <article key={outcome.id} className={`rop-outcome tone-${outcome.tone} ${outcome.active ? 'is-active' : ''}`}
@@ -567,6 +625,8 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
           </label>
           {limitDirty && <button type="submit" className="chip-btn rop-apply" disabled={running || !samples}>Apply</button>}
         </form>}
+        {onTryChange && <button type="button" className="chip-btn rop-try-change" disabled={!executable || running}
+          onClick={onTryChange}><Lightbulb size={14} aria-hidden="true" />Try a change</button>}
         <div className="rop-header-tools">
           {onReset && <button type="button" className="chip-btn rop-reset" aria-label="Reset example" title="Reset to original example source" onClick={onReset}>
             <RotateCcw size={12} aria-hidden="true" />Reset
@@ -669,8 +729,8 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
                   const nodeKey = `stage-${index}`;
                   const bypassed = run?.status === 'bypassed';
                   const isInspected = inspectedStage?.stageId === stage.stageId;
-                  const incomingType = stage.routeCase
-                    ?? stages.find(s => s.nextStageIndex === index)?.successType;
+                  const previous = stages.find(s => s.nextStageIndex === index);
+                  const incomingType = stage.routeCase ?? (previous && railType(previous));
                   const gutter = incomingType ? { '--rop-label-gutter': `${railLabelWidth(incomingType) + 16}px` } as CSSProperties : undefined;
                   const isTerminal = isTerminalStage(stage);
                   const showArmPorts = isTerminal && !stage.errorType;
@@ -694,17 +754,15 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
                         d.range.endLine >= Math.max(1, definition.range.startLine - 1))
                     : [];
                   const okArmCount = stage.armCases.filter(c => c === 'Ok').length;
-                  const errArmCount = stage.armCases.filter(c => c === 'Error').length;
                   const okCodeText = run?.status === 'ok' && isTerminal && result?.caseName
                     ? result.caseName
                     : isTerminal
                       ? (okArmCount > 1 ? `${okArmCount} paths` : stage.successType)
                       : okArmCount > 1 ? `${okArmCount} paths` : '';
+                  const held = run?.status === 'error' && activeErrorTone === 'warn';
                   const errCodeText = run?.status === 'error' && result?.caseName
                     ? result.caseName
-                    : errorCases.length === 1
-                      ? errorCases[0].name
-                      : errArmCount > 0 ? `${errArmCount} checks` : stage.errorType;
+                    : errorCases.length === 1 ? errorCases[0].name : undefined;
                   const stageStyle = nodeStyle(nodeKey, { ...(gutter ?? {}), '--rop-step': (stage.column ?? index) + 1 } as CSSProperties);
                   const stageRole = stage.routes?.length ? 'Route' : stage.errorType ? 'Check' : stage.routeCase ?? 'Decide';
                   return <article key={stage.stageId} className={`rop-card ${stage.errorType ? 'rop-gate' : 'rop-policy'} ${bypassed ? 'is-bypassed' : ''} ${isInspected ? 'is-inspected' : ''} ${stageDiags.length ? 'has-diagnostic' : ''} ${draggingId === nodeKey ? 'is-dragging' : ''}`}
@@ -752,8 +810,8 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
                             <i className="rop-port port-out" data-rop-port={`success-${index}`} aria-hidden="true" />
                           </div>}
                         {Boolean(arms.length) && !stage.errorType && !(hasAnyRouter && bypassed) && <ol className="rop-arms">{arms}</ol>}
-                        {stage.errorType && <div className={`rop-stage-track tone-error ${run?.status === 'error' ? 'is-active' : ''}`}>
-                            <b>Error</b><code>{errCodeText}</code>
+                        {stage.errorType && <div className={`rop-stage-track tone-${held ? 'warn' : 'error'} ${run?.status === 'error' ? 'is-active' : ''}`}>
+                            <b>{held ? 'Hold' : 'Error'}</b>{errCodeText && <code>{errCodeText}</code>}
                             <i className="rop-port port-out" data-rop-port={`error-${index}`} aria-hidden="true" />
                           </div>}
                       </>
@@ -893,7 +951,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
           </div>
           <div className="rop-canvas-controls" role="toolbar" aria-label="Board zoom and layout controls">
             <button type="button" className="icon-btn" aria-label="Zoom out" title="Zoom out"
-              onClick={() => { setZoom(z => Math.max(0.45, Number((z - 0.15).toFixed(2)))); setLayoutTick(t => t + 1); }}>
+              onClick={() => { setZoom(Math.max(0.45, Number((zoom - 0.15).toFixed(2)))); setLayoutTick(t => t + 1); }}>
               <Minus size={13} aria-hidden="true" />
             </button>
             <button type="button" className="rop-zoom-readout" aria-label="Reset zoom" title="Reset zoom to 100%"
@@ -901,7 +959,7 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
               {Math.round(zoom * 100)}%
             </button>
             <button type="button" className="icon-btn" aria-label="Zoom in" title="Zoom in"
-              onClick={() => { setZoom(z => Math.min(1.5, Number((z + 0.15).toFixed(2)))); setLayoutTick(t => t + 1); }}>
+              onClick={() => { setZoom(Math.min(1.5, Number((zoom + 0.15).toFixed(2)))); setLayoutTick(t => t + 1); }}>
               <Plus size={13} aria-hidden="true" />
             </button>
             <button type="button" className="icon-btn" aria-label="Fit view" title="Fit board to view" onClick={fitView}>
@@ -952,13 +1010,14 @@ export function LiveRopPanel({ artifact, executable, trust, definitions, diagnos
         <div className="rop-trace-main">
           {lastRun && <span className="rop-trace-sample">{lastRun.index === undefined ? 'Custom input' : samples?.[lastRun.index]?.label}</span>}
           {lastRun && <span className="rop-trace-arrow" aria-hidden="true">→</span>}
-          {failedStage && <><span className="rop-track-label">Error at Stage {failedStage.index + 1}</span><span className="rop-trace-arrow" aria-hidden="true">·</span></>}
+          {failedStage && <><span className="rop-track-label">{activeErrorTone === 'warn' ? 'Stopped' : 'Error'} at Stage {failedStage.index + 1}</span><span className="rop-trace-arrow" aria-hidden="true">·</span></>}
           <span className="rop-trace-outcome" aria-hidden="true">
             {running || result?.error || !result ? rawOutcome : result.caseName ? <>
               <strong>{result.caseName}</strong>
               {traceDetail && <span className="rop-trace-detail"> · {traceDetail}</span>}
             </> : result.displayText}
           </span>
+          {previousCase && <span className="rop-previous">Previously {previousCase}</span>}
           <output data-testid="rop-outcome" className="sr-only" aria-live="polite">{rawOutcome}</output>
         </div>
       </div>}

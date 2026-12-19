@@ -25,9 +25,11 @@ async seed => {
       configurable: true,
     });
   });
+  // Vite serves the worker as TypeScript in dev and a hashed JS asset in preview.
+  const isSandbox = worker => /\/sandbox-worker(?:\.ts|-[\w-]+\.js)$/.test(new URL(worker.url()).pathname);
   const sandboxWorkers = [];
   page.on('worker', worker => {
-    if (new URL(worker.url()).pathname.endsWith('/sandbox-worker.ts')) sandboxWorkers.push(worker.url());
+    if (isSandbox(worker)) sandboxWorkers.push(worker.url());
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
@@ -214,7 +216,7 @@ async seed => {
   const shared = await context.newPage();
   const readerSandbox = [];
   shared.on('worker', worker => {
-    if (new URL(worker.url()).pathname.endsWith('/sandbox-worker.ts')) readerSandbox.push(worker.url());
+    if (isSandbox(worker)) readerSandbox.push(worker.url());
   });
   await shared.goto(url);
   await shared.getByRole('button', { name: 'Trust & run scenarios' }).waitFor({ timeout: 120_000 });
@@ -233,7 +235,7 @@ async seed => {
   const trusted = await context.newPage();
   const trustedSandbox = [];
   trusted.on('worker', worker => {
-    if (new URL(worker.url()).pathname.endsWith('/sandbox-worker.ts')) trustedSandbox.push(worker.url());
+    if (isSandbox(worker)) trustedSandbox.push(worker.url());
   });
   await trusted.goto(url);
   await trusted.getByRole('button', { name: 'Trust & run scenarios' }).click({ timeout: 120_000 });

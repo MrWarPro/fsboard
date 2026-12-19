@@ -1,13 +1,21 @@
 import type { Workspace } from './model';
 import { generatePromoFSharp } from '../playground/promoFSharp';
+import partialRefundSource from './examples/PartialRefund.fs?raw';
 import reviewSource from './examples/Review.fs?raw';
 import validationSource from './examples/Validation.fs?raw';
 import saasPlanChangeSource from './examples/SaasPlanChange.fs?raw';
 import pullRequestTriageSource from './examples/PullRequestTriage.fs?raw';
 
+export interface EditGuide {
+  file: string;
+  find: string;
+  instruction: string;
+  experiment?: { question: string; scenario: string; replacement: string };
+}
+
 export interface Example {
   id: string; label: string; description: string;
-  workspace: Workspace; tryIt: { file: string; find: string; instruction: string };
+  workspace: Workspace; tryIt: EditGuide;
 }
 
 export const EXAMPLES: Example[] = [
@@ -59,6 +67,24 @@ export const EXAMPLES: Example[] = [
       entryPoint: 'PullRequestTriagePolicy.decide', files: [{ name: 'PullRequestTriage.fs', content: pullRequestTriageSource }],
     },
     tryIt: { file: 'PullRequestTriage.fs', find: 'match input |> triage with', instruction: 'Compare a 100-line vs 101-line PR, a hotfix migration during freeze, a frozen non-hotfix PR, and a failing CI check to watch both parallel tracks and direct overpass exits.' },
+  },
+  {
+    id: 'partial-refund', label: 'Partial Refund', description: 'Compare the refund limit and a pending chargeback on the same payment.',
+    workspace: {
+      version: 1, title: 'Partial Refund', question: 'With $70 left to refund, what happens when a chargeback is pending?',
+      notes: 'The customer paid $100 and already received $30 back. This policy checks the remaining balance before checking for a dispute.',
+      entryPoint: 'PartialRefund.decide', files: [{ name: 'PartialRefund.fs', content: partialRefundSource }],
+    },
+    tryIt: {
+      file: 'PartialRefund.fs',
+      find: '    |> checkRefundLimit\n    |> Result.bind checkDispute',
+      instruction: 'The customer paid $100 and got $30 back. With $75 requested and a chargeback pending, which check stops the refund?',
+      experiment: {
+        question: 'What if we check the dispute first?',
+        scenario: '$75 · Pending',
+        replacement: '    |> checkDispute\n    |> Result.bind checkRefundLimit',
+      },
+    },
   },
 ];
 

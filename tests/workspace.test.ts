@@ -4,13 +4,14 @@ import { EXAMPLES } from '../src/workspace/examples';
 import { legacyWorkspace } from './fixtures/workspaceExamples';
 
 describe('portable domain snapshots', () => {
-  it('ships five curated ROP examples', () => {
+  it('ships six curated ROP examples', () => {
     expect(EXAMPLES.map(({ id, label }) => [id, label])).toEqual([
       ['advent-promo-policy', 'Order Promo Policy'],
       ['review', 'Order Credit Review'],
       ['validation', 'Validation Railway'],
       ['saas-plan-change', 'SaaS Plan Change (3-Way Router)'],
       ['pr-release-gate', 'PR & Release Gate (3-Way Router)'],
+      ['partial-refund', 'Partial Refund'],
     ]);
     for (const { workspace } of EXAMPLES) {
       expect(decodeWorkspace(encodeWorkspace(workspace))).toEqual(workspace);

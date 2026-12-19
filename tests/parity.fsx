@@ -3,6 +3,7 @@
 #load "../src/workspace/examples/Validation.fs"
 #load "../src/workspace/examples/SaasPlanChange.fs"
 #load "../src/workspace/examples/PullRequestTriage.fs"
+#load "../src/workspace/examples/PartialRefund.fs"
 
 open Promo
 open Promo.OrderPromoPolicy
@@ -108,3 +109,14 @@ let triageExpected =
       Pr.StagedMigrationMerge ]
 
 checkScenarios "Pull request triage" Pr.decide Pr.samples triageExpected
+
+let refundExpected =
+    [ Ok (PartialRefund.Approved 70m)
+      Error PartialRefund.Frozen
+      Error (PartialRefund.Rejected "Exceeds remaining balance")
+      Error (PartialRefund.Rejected "Exceeds remaining balance")
+      Error (PartialRefund.Rejected "Exceeds remaining balance")
+      Error PartialRefund.InvalidAmounts
+      Error PartialRefund.InvalidAmounts ]
+
+checkScenarios "Partial refund" PartialRefund.decide PartialRefund.samples refundExpected
